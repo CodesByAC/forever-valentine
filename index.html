@@ -72,18 +72,19 @@ body{
 }
 
 .top-text{
-    top:55px;
+    top:48px;
     font-family:'Playfair Display',serif;
-    font-size:1.5rem;   /* BIGGER */
+    font-size:1.6rem;   /* BIGGER */
     font-weight:700;
+    line-height:1.05;
 }
 
 .bottom-text{
-    bottom:28px;
+    bottom:26px;
     font-family:'Poppins',sans-serif;
     font-size:0.85rem;  /* SMALLER */
     letter-spacing:1px;
-    opacity:0.9;
+    opacity:0.95;
 }
 
 /* CARD */
@@ -92,7 +93,7 @@ body{
     flex-direction:column;
     align-items:center;
     text-align:center;
-    background:rgba(15,23,42,0.9);
+    background:rgba(15,23,42,0.92);
     padding:35px;
     border-radius:20px;
     box-shadow:0 20px 60px rgba(0,0,0,0.6);
@@ -125,12 +126,14 @@ button{
     border:none;
     font-weight:600;
     cursor:pointer;
-    transition:0.2s;
+    transition:0.18s;
+    -webkit-tap-highlight-color: transparent;
 }
 
 #yesBtn{
     background:var(--purple);
     color:white;
+    transform-origin:center;
 }
 
 #noBtn{
@@ -170,6 +173,11 @@ button{
     font-family:'Playfair Display',serif;
     font-style:italic;
 }
+
+@media (max-width:420px){
+    .top-text{font-size:1.35rem;}
+    .name-highlight{font-size:2.2rem;}
+}
 </style>
 </head>
 <body>
@@ -178,74 +186,178 @@ button{
 <source src="https://cdn.pixabay.com/download/audio/2024/01/16/audio_e2b992254f.mp3?filename=piano-moment-182743.mp3" type="audio/mpeg">
 </audio>
 
-<div id="envelope-container">
-<div class="envelope" id="envelope">
-<div class="label top-text">Is this really in my Babydoll’s hands? 👀</div>
-<div class="label bottom-text">I adore you 💜</div>
-</div>
-</div>
-
-<div id="card-screen">
-<h1>Will you be my forever Valentine?</h1>
-<div class="name-highlight">Nuksaan ✨</div>
-<div class="buttons-container">
-<button id="yesBtn">Yes, I will 💖</button>
-<button id="noBtn">No (try catching me 😜)</button>
-</div>
+<div id="envelope-container" role="button" aria-label="Open letter">
+  <div class="envelope" id="envelope">
+    <div class="label top-text">Is this really in my Babydoll’s hands? 👀</div>
+    <div class="label bottom-text">I adore you 💜</div>
+  </div>
 </div>
 
-<div id="success-screen">
-<h1>You Just Made Me the Happiest 💜</h1>
-<p>"Yes Arup, I'll be yours forever."</p>
-<div style="font-size:4rem;margin-top:20px;">💍</div>
+<div id="card-screen" role="dialog" aria-hidden="true">
+  <h1>Will you be my forever Valentine?</h1>
+  <div class="name-highlight">Nuksaan ✨</div>
+  <div class="buttons-container">
+    <button id="yesBtn" aria-label="Yes, I will">Yes, I will 💖</button>
+    <button id="noBtn" aria-label="No">No (try catching me 😜)</button>
+  </div>
+</div>
+
+<div id="success-screen" role="status" aria-live="polite">
+  <h1>You Just Made Me the Happiest 💜</h1>
+  <p>"Yes Arup, I'll be yours forever."</p>
+  <div style="font-size:4rem;margin-top:20px;">💍</div>
 </div>
 
 <script>
-const envelopeContainer=document.getElementById('envelope-container');
-const envelope=document.getElementById('envelope');
-const cardScreen=document.getElementById('card-screen');
-const yesBtn=document.getElementById('yesBtn');
-const noBtn=document.getElementById('noBtn');
-const successScreen=document.getElementById('success-screen');
-const bgMusic=document.getElementById('bgMusic');
+/* -------------------------
+   Elements & state
+   ------------------------- */
+const envelopeContainer = document.getElementById('envelope-container');
+const envelope = document.getElementById('envelope');
+const cardScreen = document.getElementById('card-screen');
+const yesBtn = document.getElementById('yesBtn');
+const noBtn = document.getElementById('noBtn');
+const successScreen = document.getElementById('success-screen');
+const bgMusic = document.getElementById('bgMusic');
 
-let noClickCount=0;
-let yesScale=1;
+let noClickCount = 0;
+let yesScale = 1;
+// timestamp to guard accidental immediate YES activation after surrender
+let surrenderTimestamp = 0;
+const SURRENDER_SAFE_MS = 700; // ignore YES clicks within this many ms after forced surrender
 
-document.body.addEventListener('click',()=>{bgMusic.volume=0.4;bgMusic.play();},{once:true});
+/* -------------------------
+   Audio: user interaction required on mobile
+   ------------------------- */
+const playAudioOnce = () => {
+  bgMusic.volume = 0.42;
+  bgMusic.play().catch(() => {/* allowed to fail until user interacts */});
+};
+document.body.addEventListener('click', playAudioOnce, { once: true });
+document.body.addEventListener('touchstart', playAudioOnce, { once: true, passive: true });
 
-envelopeContainer.addEventListener('click',()=>{
-envelope.classList.add('open');
-setTimeout(()=>{
-envelopeContainer.style.display='none';
-cardScreen.style.display='flex';
-},900);
+/* -------------------------
+   Open envelope -> show card
+   ------------------------- */
+envelopeContainer.addEventListener('click', () => {
+  envelope.classList.add('open');
+  // small burst effect could be added here if desired
+  setTimeout(() => {
+    envelopeContainer.style.display = 'none';
+    cardScreen.style.display = 'flex';
+    cardScreen.setAttribute('aria-hidden', 'false');
+  }, 900);
 });
 
-function moveNoButton(){
-noClickCount++;
-yesScale+=0.15;
-noBtn.style.position="fixed";
-noBtn.style.left=Math.random()*(window.innerWidth-120)+"px";
-noBtn.style.top=Math.random()*(window.innerHeight-60)+"px";
-yesBtn.style.transform=`scale(${yesScale})`;
+/* -------------------------
+   Move NO button (runaway) — collision-safe
+   ------------------------- */
+function moveNoButton(e) {
+  // prevent the touch from generating a subsequent click on another element
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
 
-if(noClickCount>5){
-yesBtn.classList.add('full-screen-yes');
-yesBtn.innerHTML="Okay okay… YES! 💜 (Click Me)";
-noBtn.style.display="none";
+  noClickCount++;
+  yesScale += 0.15;
+
+  const btnW = noBtn.offsetWidth;
+  const btnH = noBtn.offsetHeight;
+  const maxX = Math.max(10, window.innerWidth - btnW - 10);
+  const maxY = Math.max(10, window.innerHeight - btnH - 10);
+
+  // Avoid the YES area
+  const yesRect = yesBtn.getBoundingClientRect();
+  let newX = 10, newY = 10;
+  let overlap = true, safety = 0;
+  const buffer = 60;
+
+  while (overlap && safety < 150) {
+    newX = Math.random() * maxX;
+    newY = Math.random() * maxY;
+
+    if (
+      newX < yesRect.right + buffer &&
+      newX + btnW > yesRect.left - buffer &&
+      newY < yesRect.bottom + buffer &&
+      newY + btnH > yesRect.top - buffer
+    ) {
+      overlap = true;
+    } else {
+      overlap = false;
+    }
+    safety++;
+  }
+
+  noBtn.style.position = 'fixed';
+  noBtn.style.left = `${newX}px`;
+  noBtn.style.top = `${newY}px`;
+  noBtn.style.transition = 'left 0.18s ease, top 0.18s ease';
+
+  // grow yes visually
+  yesBtn.style.transform = `scale(${yesScale})`;
+
+  // after enough tries, surrender — but set a timestamp to avoid immediate accidental activation
+  if (noClickCount > 5) {
+    yesBtn.classList.add('full-screen-yes');
+    yesBtn.innerHTML = "Okay okay… YES! 💜 (Click Me)";
+    noBtn.style.display = 'none';
+    surrenderTimestamp = Date.now();
+    // also briefly block pointer events on yes to avoid accidental firing (small safety)
+    yesBtn.style.pointerEvents = 'none';
+    setTimeout(() => { yesBtn.style.pointerEvents = ''; }, SURRENDER_SAFE_MS + 50);
+  }
 }
-}
 
-noBtn.addEventListener('mouseover',moveNoButton);
-noBtn.addEventListener('click',moveNoButton);
+/* ensure touchstart prevents the native click */
+noBtn.addEventListener('touchstart', function(e){
+  e.preventDefault(); // critical
+  moveNoButton(e);
+}, { passive: false });
 
-yesBtn.addEventListener('click',()=>{
-cardScreen.style.display='none';
-successScreen.style.display='block';
+noBtn.addEventListener('mouseover', moveNoButton);
+noBtn.addEventListener('click', function(e){
+  // click could come from mouse or synthesized event — prevent default and move
+  e.preventDefault();
+  moveNoButton(e);
+});
+
+/* -------------------------
+   YES button — guarded click handler
+   ------------------------- */
+yesBtn.addEventListener('click', function(e) {
+  // If we just surrendered, ignore accidental taps until the safe timeout has passed
+  if (surrenderTimestamp && (Date.now() - surrenderTimestamp) < SURRENDER_SAFE_MS) {
+    // ignore this click — user likely still touching from previous interaction
+    return;
+  }
+
+  // normal yes flow
+  cardScreen.style.display = 'none';
+  successScreen.style.display = 'block';
+  // start heavier rain/celebration if desired (kept minimal here)
+});
+
+/* keyboard accessibility */
+yesBtn.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    yesBtn.click();
+  }
+});
+
+/* window resize safety: ensure noBtn stays visible if viewport changes */
+window.addEventListener('resize', () => {
+  // clamp noBtn position
+  if (noBtn.style.position === 'fixed') {
+    const btnW = noBtn.offsetWidth, btnH = noBtn.offsetHeight;
+    const maxX = Math.max(0, window.innerWidth - btnW - 10);
+    const maxY = Math.max(0, window.innerHeight - btnH - 10);
+    let left = parseFloat(noBtn.style.left) || 10;
+    let top = parseFloat(noBtn.style.top) || 10;
+    if (left > maxX) noBtn.style.left = `${maxX}px`;
+    if (top > maxY) noBtn.style.top = `${maxY}px`;
+  }
 });
 </script>
 
 </body>
 </html>
-s
